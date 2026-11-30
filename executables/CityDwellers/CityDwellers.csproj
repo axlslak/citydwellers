@@ -61,8 +61,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="HandoverCheck.cs" />
     <Compile Include="Governor.cs" />
     <Compile Include="Storage\ManagerDatabase.cs" />
+    <Compile Include="Storage\ManagerDatabase.Handover.cs" />
     <Compile Include="Storage\ManagerDatabase.Seen.cs" />
     <Compile Include="Storage\ManagerDatabase.PlayerProfiles.cs" />
     <Compile Include="Storage\ManagerDatabase.BuffHistory.cs" />

@@ -16,6 +16,11 @@ namespace CityDwellers.Host
         [STAThread]
         private static int Main(string[] args)
         {
+            // A handover inspection must not initialize SQL, create defaults,
+            // start components or wait for console input.
+            if (HasCommand(args, "check-handover"))
+                return HandoverCheck.Run(AppDomain.CurrentDomain.BaseDirectory);
+
             RuntimeLog.Write("Starting City Dwellers.");
             if (ClientlessGameDataBootstrap.IsRestoreCommand(args))
                 return ClientlessGameDataBootstrap.Run(args);
@@ -160,6 +165,7 @@ namespace CityDwellers.Host
             Console.WriteLine("  CityDwellers.exe flipper-probe");
             Console.WriteLine("  CityDwellers.exe flipper-toggle");
             Console.WriteLine("  CityDwellers.exe bankers-bagaudit");
+            Console.WriteLine("  CityDwellers.exe check-handover   (read-only files and SQL inspection; no AO logins)");
         }
     }
 

@@ -197,6 +197,18 @@ namespace CityDwellers.Host
             return value;
         }
         private IEnumerable<Table> Tables() => _roots.SelectMany(Descendants);
+        internal void CheckReadAccess(MySqlConnection connection)
+        {
+            // Use the same mapping as startup; inspect columns and SELECT rights
+            // without loading business rows or making any schema changes.
+            foreach (var table in Tables())
+            {
+                string columns = string.Join(",", new[] { "record_id", "parent_id", "position" }
+                    .Concat(table.ColumnNames).Select(column => "`" + column + "`"));
+                using (var command = new MySqlCommand("SELECT " + columns + " FROM " + table.Name + " LIMIT 0", connection))
+                using (var reader = command.ExecuteReader()) { }
+            }
+        }
         private static IEnumerable<Table> Descendants(Table table)
         {
             yield return table;

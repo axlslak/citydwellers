@@ -47,6 +47,17 @@ public static class ClientlessGameDataBootstrap
                    StringComparison.OrdinalIgnoreCase);
     }
 
+    internal static void CheckOutput(string outputDirectory, Action<string> pass, Action<string> fail)
+    {
+        foreach (RequiredFile file in RequiredFiles)
+        {
+            string path = Path.Combine(outputDirectory, file.Name);
+            if (!File.Exists(path)) fail("Missing GameData/" + file.Name + "; copy the complete build output.");
+            else if (!HashMatches(path, file.Sha256)) fail("GameData/" + file.Name + " failed SHA-256 verification; rebuild or restore GameData.");
+            else pass("GameData/" + file.Name + " matches the pinned clientless data.");
+        }
+    }
+
     public static int Run(string[] args)
     {
         if (args == null || args.Length != 3)
