@@ -40,6 +40,7 @@
       <Link>BufferSettings.cs</Link>
     </Compile>
     <Compile Include="$(MSBuildThisFileDirectory)shared\IncidentJournal.cs"><Link>IncidentJournal.cs</Link></Compile>
+    <Compile Include="$(MSBuildThisFileDirectory)shared\RuntimeDebug.cs"><Link>RuntimeDebug.cs</Link></Compile>
     <Compile Include="$(MSBuildThisFileDirectory)shared\ServiceEvents.cs">
       <Link>ServiceEvents.cs</Link>
     </Compile>

@@ -163,6 +163,9 @@ namespace CityDwellers.Shared
             string role,
             int manifestCount)
         {
+            // Disabled spans stay null; all instrumentation entry points already
+            // tolerate null, preserving the existing transfer operations.
+            if (!RuntimeDebug.Enabled) return null;
             try
             {
                 var span = new Span

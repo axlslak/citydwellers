@@ -69,6 +69,9 @@ namespace CityBankers
 
         public static void Install(string settingsDir)
         {
+            // Keep the observers available, but do not capture packets/snapshots
+            // or write move evidence unless citydwellers.json explicitly opts in.
+            if (!CityDwellers.Shared.RuntimeDebug.Enabled) return;
             if (installed) return;
             directory = Path.Combine(RuntimeStateStore.GetDataDirectory(settingsDir), "diagnostic-dumps");
             token = new string((Client.CharacterName ?? "unknown").ToLowerInvariant()

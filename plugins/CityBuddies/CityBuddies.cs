@@ -926,6 +926,7 @@ namespace CityBuddies
 
         private void BeginNavigationTrace(BuddyHomeDirective directive)
         {
+            if (!RuntimeDebug.Enabled) return;
             FlushNavigationTrace(true);
 
             lock (_navigationTraceSync)
@@ -1030,6 +1031,7 @@ namespace CityBuddies
             Quaternion? assertedHeading = null,
             int? packetDeltaTime = null)
         {
+            if (!RuntimeDebug.Enabled) return;
             string tracePath;
             lock (_navigationTraceSync)
                 tracePath = _navigationTracePath;
@@ -1242,6 +1244,7 @@ namespace CityBuddies
 
         private void FlushNavigationTrace(bool force)
         {
+            if (!RuntimeDebug.Enabled) return;
             lock (_navigationTraceSync)
             {
                 if (!_retainNavigationTrace ||
@@ -1291,6 +1294,7 @@ namespace CityBuddies
 
         private void RetainNavigationTrace()
         {
+            if (!RuntimeDebug.Enabled) return;
             string path;
             lock (_navigationTraceSync)
             {
@@ -1679,4 +1683,5 @@ namespace CityBuddies
         }
     }
 }
+
 

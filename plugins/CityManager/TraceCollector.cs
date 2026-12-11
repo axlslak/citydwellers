@@ -23,6 +23,7 @@ namespace CityManager
 
         internal void Observe(ServiceEvent report)
         {
+            if (!RuntimeDebug.Enabled) return;
             if (report == null || !string.Equals(report.Event, "bank.trace", StringComparison.Ordinal))
                 return;
             lock (_sync)
@@ -38,6 +39,8 @@ namespace CityManager
         // Capped: a full ring would not survive the proven organization/tell size.
         internal string Index()
         {
+            if (!RuntimeDebug.Enabled)
+                return "TRACE disabled. Set Debug to true in citydwellers.json and restart.";
             List<ServiceEvent> spans;
             lock (_sync) spans = _spans.ToList();
             if (spans.Count == 0)
@@ -67,6 +70,8 @@ namespace CityManager
         // arrives complete and copyable with no new disk path and no chat truncation.
         internal string DumpToLog(string selector, Action<string> log)
         {
+            if (!RuntimeDebug.Enabled)
+                return "TRACE disabled. Set Debug to true in citydwellers.json and restart.";
             List<ServiceEvent> matches = Select(selector);
             if (matches == null) return "TRACE: nothing retained.";
             if (matches.Count == 0)
