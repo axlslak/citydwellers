@@ -35,6 +35,7 @@ namespace CityBuddies
                 NullValueHandling = NullValueHandling.Ignore
             };
 
+        private const int MaximumBufferedNavigationEvents = 512;
         private const int SerenityIslandsPlayfieldId = 6010;
         private const float HomeX = 996.004f;
         private const float HomeY = 5.010f;
@@ -69,6 +70,7 @@ namespace CityBuddies
         private string _navmeshDirectory;
         private string _dataDirectory;
         private string _navigationTracePath;
+        private volatile bool _retainNavigationTrace;
         private bool _readyWritten;
         private bool _inPlay;
         private bool _dead;
@@ -218,6 +220,7 @@ namespace CityBuddies
         {
             StopMovement();
             TraceNavigation("lifecycle", "CityBuddies plugin teardown.");
+            RetainInterruptedNavigationTrace();
             FlushNavigationTrace(true);
             Client.MessageReceived -= MessageReceived;
             Client.OnUpdate -= Tick;
@@ -348,6 +351,7 @@ namespace CityBuddies
             StopMovement();
             _inPlay = false;
             TraceNavigation("lifecycle", "AO clientless session disconnected.");
+            RetainInterruptedNavigationTrace();
             FlushNavigationTrace(true);
             WriteSnapshot(false);
         }
@@ -928,6 +932,7 @@ namespace CityBuddies
             {
                 _pendingNavigationTrace.Clear();
                 _navigationTracePath = null;
+                _retainNavigationTrace = false;
                 _navigationTraceSequence = 0;
                 _nextNavigationTraceFlushUtc = DateTime.MinValue;
                 _lastNavigationTraceError = null;
@@ -943,7 +948,6 @@ namespace CityBuddies
                     $"{SafeFileToken(Client.CharacterName)}-" +
                     $"{SafeFileToken(directive.JobId)}-{Guid.NewGuid():N}.jsonl";
                 string path = Path.Combine(traceDirectory, fileName);
-                DiskFiles.WriteAllText(path, string.Empty);
 
                 lock (_navigationTraceSync)
                 {
@@ -954,9 +958,7 @@ namespace CityBuddies
                     "trace-start",
                     $"Home navigation trace started; requested={directive.RequestedUtc:O}; " +
                     $"mode={GetMovementModeName()}.");
-                FlushNavigationTrace(true);
-                Logger.Information(
-                    $"CityBuddies navigation trace for {Client.CharacterName}: {path}");
+                // Keep prehistory in RAM. A routine successful run never touches disk.
             }
             catch (Exception ex)
             {
@@ -1015,6 +1017,7 @@ namespace CityBuddies
                     assertedPosition,
                     assertedHeading,
                     null);
+                RetainNavigationTrace();
                 throw;
             }
         }
@@ -1215,6 +1218,10 @@ namespace CityBuddies
                         JsonConvert.SerializeObject(
                             entry,
                             NavigationTraceJsonSettings));
+
+                    // Bound memory even when a retained trace cannot be written.
+                    while (_pendingNavigationTrace.Count > MaximumBufferedNavigationEvents)
+                        _pendingNavigationTrace.Dequeue();
                 }
             }
             catch (Exception ex)
@@ -1237,7 +1244,8 @@ namespace CityBuddies
         {
             lock (_navigationTraceSync)
             {
-                if (string.IsNullOrWhiteSpace(_navigationTracePath) ||
+                if (!_retainNavigationTrace ||
+                    string.IsNullOrWhiteSpace(_navigationTracePath) ||
                     _pendingNavigationTrace.Count == 0)
                 {
                     return;
@@ -1281,9 +1289,38 @@ namespace CityBuddies
             }
         }
 
+        private void RetainNavigationTrace()
+        {
+            string path;
+            lock (_navigationTraceSync)
+            {
+                if (_retainNavigationTrace ||
+                    string.IsNullOrWhiteSpace(_navigationTracePath))
+                {
+                    return;
+                }
+
+                _retainNavigationTrace = true;
+                path = _navigationTracePath;
+            }
+
+            FlushNavigationTrace(true);
+            Logger.Information(
+                $"CityBuddies navigation trouble trace for {Client.CharacterName}: {path}");
+        }
+
+        private void RetainInterruptedNavigationTrace()
+        {
+            if (_homeDirective != null && !IsTerminalHomeState(_homeState))
+                RetainNavigationTrace();
+        }
+
         private void SetHomeState(string state, string detail)
         {
             DateTime now = DateTime.UtcNow;
+            bool interrupted =
+                string.Equals(state, "canceled", StringComparison.Ordinal) &&
+                !IsTerminalHomeState(_homeState);
             bool stateChanged =
                 !string.Equals(_homeState, state, StringComparison.Ordinal);
             bool detailChanged =
@@ -1306,6 +1343,20 @@ namespace CityBuddies
                 detail);
             _nextNavigationStateSampleUtc =
                 now.Add(NavigationStateSampleInterval);
+
+            if (interrupted ||
+                string.Equals(state, "recovering", StringComparison.Ordinal) ||
+                _stuckRecoveries > 0 ||
+                _continuousRecoveries > 0 ||
+                _stopConfirmationRetries > 0 ||
+                _gridStagingStopRetries > 0 ||
+                _iccUseAttempts > 1 ||
+                (terminal &&
+                 !string.Equals(state, "home", StringComparison.Ordinal) &&
+                 !string.Equals(state, "canceled", StringComparison.Ordinal)))
+            {
+                RetainNavigationTrace();
+            }
 
             if (terminal)
                 FlushNavigationTrace(true);
@@ -1345,11 +1396,12 @@ namespace CityBuddies
                         HomeDetail = _homeDetail,
                         HomeDistance = _homeDistance,
                         HomeUpdatedUtc = _homeUpdatedUtc,
-                        NavigationTraceFile = string.IsNullOrWhiteSpace(_navigationTracePath)
+                        NavigationTraceFile = !_retainNavigationTrace ||
+                            string.IsNullOrWhiteSpace(_navigationTracePath)
                             ? null
                             : Path.GetFileName(_navigationTracePath),
-                        NavigationTraceSequence = string.IsNullOrWhiteSpace(
-                                _navigationTracePath)
+                        NavigationTraceSequence = !_retainNavigationTrace ||
+                            string.IsNullOrWhiteSpace(_navigationTracePath)
                             ? (long?)null
                             : Interlocked.Read(ref _navigationTraceSequence)
                     };
@@ -1627,3 +1679,4 @@ namespace CityBuddies
         }
     }
 }
+
