@@ -203,6 +203,7 @@ namespace CityManager
             InitializeMembership();
             InitializeAlts();
             InitializeBuffHistoryReporting();
+            InitializeBobsanNotify();
             InitializePresence();
             PublishBufferAuthoritySnapshot(true);
             InitializeTellQueue();
@@ -325,6 +326,7 @@ namespace CityManager
                     return;
 
                 QueueAllianceRelay(msg.SenderId, msg.SenderName, msg.Message, "tell", null);
+                ObserveBobsanNotify(msg.SenderId, msg.SenderName, msg.Message);
                 if (TryHandleAltsBotTell(msg))
                     return;
 
@@ -379,6 +381,7 @@ namespace CityManager
                 // Our own reply coming back is the only proof it was delivered.
                 ObserveOrgEcho(msg);
                 ObserveAltPresenceAnnouncement(msg.SenderName, msg.Message);
+                ObserveBobsanNotify(msg.SenderId, msg.SenderName, msg.Message);
                 string cityMessage;
                 bool nativeCityEvent = CityExtendedMessageParser.TryDecodeNative(msg, out cityMessage);
                 if (nativeCityEvent)
@@ -2686,6 +2689,7 @@ namespace CityManager
             TickNearbyObserver();
             ObserveOrgEcho(null);
             TickOrgChatTest();
+            TickBobsanNotify();
             TickTellQueue();
             TryInviteDeveloper();
             TickMembership();

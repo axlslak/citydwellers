@@ -58,6 +58,7 @@
     <Compile Include="CityManager.BuffHistory.cs" />
     <Compile Include="CityManager.Admins.cs" />
     <Compile Include="CityManager.Alts.cs" />
+    <Compile Include="CityManager.BobsanNotify.cs" />
     <Compile Include="CityManager.Bans.cs" />
     <Compile Include="CityManager.Bankers.cs" />
     <Compile Include="CityManager.BankActivity.cs" />
@@ -110,4 +111,5 @@
     </EmbeddedResource>
   </ItemGroup>
 </Project>
+
 
