@@ -68,6 +68,14 @@ internal static class ClientDomainLifetime
         }
     }
 
+    internal static ConnectionProbe AttachProbe(ClientDomain domain)
+    {
+        AppDomain child;
+        lock (Sync) child = Domains[domain].Child;
+        Type type = typeof(ConnectionProbe);
+        return (ConnectionProbe)child.CreateInstanceFromAndUnwrap(type.Assembly.Location, type.FullName);
+    }
+
     internal static void Unload(ClientDomain domain)
     {
         string error;

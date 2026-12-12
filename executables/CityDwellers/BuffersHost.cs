@@ -16,7 +16,8 @@ internal static class BuffersHost
     private sealed class BufferRuntime
     {
         internal BufferAccount Account;
-        internal ClientDomain Domain;
+        internal WaitHandle Stop;
+        internal SupervisedClient Domain;
         internal bool Paid, Blocked;
         internal string AccountOwner;
     }
@@ -48,7 +49,7 @@ internal static class BuffersHost
                 }).ToArray());
                 foreach (var paid in paidAccounts)
                 {
-                    runtimes.Add(new BufferRuntime { Account = paid, Paid = true });
+                    runtimes.Add(new BufferRuntime { Stop = stop, Account = paid, Paid = true });
                     int profession = PaidBufferCatalogue.ConfiguredProfession(paid.Profession, paid.Character);
                     if (profession == 0)
                         logger.Warning("Paid buffer {Character} has no supported buff profile; no buffs advertised. Configure Profession for this character.", paid.Character);
@@ -57,7 +58,7 @@ internal static class BuffersHost
 
                 foreach (var account in config.Active)
                 {
-                    var runtime = new BufferRuntime { Account = account };
+                    var runtime = new BufferRuntime { Stop = stop, Account = account };
                     runtimes.Add(runtime);
                     byCharacter.Add(account.Character, runtime);
                     ManagerMemory.Current.SetBufferSleeping(account.Character, false);
@@ -98,7 +99,7 @@ internal static class BuffersHost
                     if (runtime.Domain == null) continue;
                     try
                     {
-                        ClientDomainLifetime.Unload(runtime.Domain);
+                        runtime.Domain.Unload();
                         runtime.Domain = null;
                         if (runtime.Paid)
                         {
@@ -125,18 +126,15 @@ internal static class BuffersHost
     {
         if (runtime.Domain != null) return;
 
-        ClientDomain domain = null;
+        SupervisedClient domain = null;
         try
         {
             logger.Information("Starting {Kind} buffer {Character}.", runtime.Paid ? "on-demand paid" : "froob", runtime.Account.Character);
-            domain = Client.CreateInstance(
-                runtime.Account.Username,
-                runtime.Account.Password,
-                runtime.Account.Character,
-                Dimension.RubiKa,
-                logger);
-            ClientDomainLifetime.Track(domain, runtime.Account.Character);
-            domain.LoadPlugin(plugin);
+            domain = new SupervisedClient("Buffers", runtime.Account.Character, plugin,
+                () => Client.CreateInstance(runtime.Account.Username, runtime.Account.Password,
+                    runtime.Account.Character, Dimension.RubiKa, logger),
+                () => runtime.Stop.WaitOne(0), oneShot: runtime.Paid);
+            domain.Prepare();
             AoLoginAdmission admission =
                 ManagerMemory.Current.WaitForAoLoginAdmission(
                     "Buffers", runtime.Account.Character);
@@ -156,7 +154,7 @@ internal static class BuffersHost
             if (domain != null)
             {
                 string cleanupError;
-                if (!ClientDomainLifetime.TryUnload(domain, out cleanupError))
+                if (!domain.TryUnload(out cleanupError))
                 {
                     logger.Warning("Buffer startup cleanup failed for {Character}: {Message}",
                         runtime.Account.Character, cleanupError);
@@ -179,7 +177,7 @@ internal static class BuffersHost
             string cleanupError;
             // Keep account ownership until the old domain really exits, then
             // resume scheduling. A failed unload is never a permanent admin latch.
-            if (runtime.Domain != null && !ClientDomainLifetime.TryUnload(runtime.Domain, out cleanupError)) return;
+            if (runtime.Domain != null && !runtime.Domain.TryUnload(out cleanupError)) return;
             runtime.Domain = null;
             runtime.Blocked = false;
             memory.MarkBufferBotOffline(character);
@@ -224,11 +222,11 @@ internal static class BuffersHost
         if (memory.AoAccountHasWaiter(runtime.Account.Username))
             memory.DrainPaidBuffer(character);
         bool failed = !state.Parked &&
-            ((!state.Ready && DateTime.UtcNow - state.StartedUtc > TimeSpan.FromSeconds(90)) ||
+            (runtime.Domain.Expired || (!state.Ready && DateTime.UtcNow - state.StartedUtc > TimeSpan.FromSeconds(90)) ||
              DateTime.UtcNow - state.ObservedUtc > TimeSpan.FromSeconds(30));
         if (!state.Parked && !failed) return;
         string error;
-        if (!ClientDomainLifetime.TryUnload(runtime.Domain, out error))
+        if (!runtime.Domain.TryUnload(out error))
         {
             runtime.Blocked = true;
             memory.DrainPaidBuffer(character);
@@ -271,7 +269,7 @@ internal static class BuffersHost
                 else
                 {
                     string error;
-                    if (!ClientDomainLifetime.TryUnload(runtime.Domain, out error))
+                    if (!runtime.Domain.TryUnload(out error))
                     {
                         result = "Unable to sleep " + runtime.Account.Character + ": " + error;
                     }

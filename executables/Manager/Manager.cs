@@ -36,7 +36,7 @@ public class ManagerHost
 
     public static void InitializeMemory() => ManagerMemory.Start();
 
-    private static List<ClientDomain> BotDomains = new List<ClientDomain>();
+    private static List<SupervisedClient> BotDomains = new List<SupervisedClient>();
     private static bool _interactive;
 
     static void Main(string[] args)
@@ -50,7 +50,7 @@ public class ManagerHost
         bool interactive)
     {
         _interactive = interactive;
-        BotDomains = new List<ClientDomain>();
+        BotDomains = new List<SupervisedClient>();
 
         string settingsDirectory;
         string settingsError;
@@ -93,7 +93,7 @@ public class ManagerHost
         try
         {
             foreach (AccountInfo acc in config.Accounts)
-                CreateBot(acc, pluginPath);
+                CreateBot(acc, pluginPath, stopSignal);
 
             WaitForStop(stopSignal);
         }
@@ -103,7 +103,7 @@ public class ManagerHost
             {
                 try
                 {
-                    ClientDomainLifetime.Unload(domain);
+                    domain.Unload();
                 }
                 catch (Exception ex)
                 {
@@ -175,7 +175,7 @@ public class ManagerHost
             Console.ReadLine();
     }
 
-    private static void CreateBot(AccountInfo accInfo, string pluginPath)
+    private static void CreateBot(AccountInfo accInfo, string pluginPath, WaitHandle stopSignal)
     {
         Logger logger =
             new LoggerConfiguration()
@@ -183,11 +183,12 @@ public class ManagerHost
                     outputTemplate: LoggingDefaults.ConsoleOutputTemplate)
                 .MinimumLevel.Debug()
                 .CreateLogger();
-        ClientDomain instance = Client.CreateInstance(accInfo.Username, accInfo.Password, accInfo.Character, Dimension.RubiKa, logger);
-
+        var instance = new SupervisedClient("Manager", accInfo.Character, pluginPath,
+            () => Client.CreateInstance(accInfo.Username, accInfo.Password,
+                accInfo.Character, Dimension.RubiKa, logger),
+            () => stopSignal != null && stopSignal.WaitOne(0));
         BotDomains.Add(instance);
-        ClientDomainLifetime.Track(instance, accInfo.Character);
-        instance.LoadPlugin(pluginPath);
+        instance.Prepare();
         AoLoginAdmission admission =
             ManagerMemory.Current.WaitForAoLoginAdmission(
                 "Manager", accInfo.Character);

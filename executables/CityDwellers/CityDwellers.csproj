@@ -70,6 +70,7 @@
     <Compile Include="Storage\BusinessTables.cs" />
     <Compile Include="..\..\shared\ShutdownControl.cs"><Link>ShutdownControl.cs</Link></Compile>
     <Compile Include="ClientDomainLifetime.cs" />
+    <Compile Include="SupervisedClient.cs" />
     <Compile Include="BuffersHost.cs" />
     <Compile Include="..\..\shared\BufferSettings.cs">
       <Link>BufferSettings.cs</Link>

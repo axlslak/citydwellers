@@ -740,7 +740,7 @@ public class FlipperLoader
             .MinimumLevel.Debug()
             .CreateLogger();
 
-        ClientDomain domain = null;
+        SupervisedClient domain = null;
         bool domainStarted = false;
         string accountOwner = "Flipper:" + Guid.NewGuid().ToString("N");
         bool accountAcquired = false;
@@ -785,16 +785,12 @@ public class FlipperLoader
             Console.WriteLine(
                 $"[{totalTimer.Elapsed.TotalSeconds:F3}s] Creating client domain.");
 
-            domain = Client.CreateInstance(
-                _account.Username,
-                _account.Password,
-                _account.Character,
-                Dimension.RubiKa,
-                logger);
+            var account = _account;
+            domain = new SupervisedClient("Flipper", account.Character, _pluginPath,
+                () => Client.CreateInstance(account.Username, account.Password, account.Character,
+                    Dimension.RubiKa, logger), () => _stopping, oneShot: true);
             domainUnloaded = false;
-
-            ClientDomainLifetime.Track(domain, _account.Character);
-            domain.LoadPlugin(_pluginPath);
+            domain.Prepare();
 
             if (_stopping)
             {
@@ -844,7 +840,7 @@ public class FlipperLoader
                     return run;
                 }
 
-                if (resultWaitTimer.ElapsedMilliseconds >= timeoutMs)
+                if (domain.Expired || resultWaitTimer.ElapsedMilliseconds >= timeoutMs)
                 {
                     Console.WriteLine(
                         $"[{totalTimer.Elapsed.TotalSeconds:F3}s] " +
@@ -896,7 +892,7 @@ public class FlipperLoader
 
                 try
                 {
-                    ClientDomainLifetime.Unload(domain);
+                    domain.Unload();
                     domainUnloaded = true;
                     Console.WriteLine("Flipper client unloaded.");
                 }

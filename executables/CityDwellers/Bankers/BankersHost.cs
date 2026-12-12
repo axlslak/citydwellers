@@ -363,14 +363,10 @@ public class BankerLoader
                     $"[{timer.Elapsed.TotalSeconds:F3}s] Creating {role.Role} " +
                     $"({role.Account.Character}) client domain.");
 
-                ClientDomain domain = Client.CreateInstance(
-                    role.Account.Username,
-                    ResolvePassword(role.Account),
-                    role.Account.Character,
-                    Dimension.RubiKa,
-                    logger);
-
-                ClientDomainLifetime.Track(domain, role.Account.Character);
+                var domain = new SupervisedClient("Bankers", role.Account.Character, pluginPath,
+                    () => Client.CreateInstance(role.Account.Username, ResolvePassword(role.Account),
+                        role.Account.Character, Dimension.RubiKa, logger),
+                    () => stopSignal != null && stopSignal.WaitOne(0));
 
                 runtimes.Add(new BankerRuntime
                 {
@@ -380,7 +376,7 @@ public class BankerLoader
                     ResultPath = resultPath,
                     TempPath = tempPath
                 });
-                domain.LoadPlugin(pluginPath);
+                domain.Prepare();
             }
 
             int timeoutMs = _config.DiagnosticTimeoutMs > 0
@@ -402,7 +398,18 @@ public class BankerLoader
                 central.Domain.Start();
                 central.Started = true;
 
-                if (!WaitForResultFile(central.ResultPath, timeoutMs))
+                // An offline Central must be allowed to recover before we start
+                // workers. Keep the existing diagnostic timeout once in play.
+                var onlineWait = new Stopwatch();
+                while (!File.Exists(central.ResultPath))
+                {
+                    if (stopSignal != null && stopSignal.WaitOne(0)) return 0;
+                    if (!central.Domain.InPlay) onlineWait.Reset();
+                    else if (!onlineWait.IsRunning) onlineWait.Start();
+                    if (onlineWait.ElapsedMilliseconds >= timeoutMs) break;
+                    Thread.Sleep(50);
+                }
+                if (!File.Exists(central.ResultPath))
                 {
                     Console.WriteLine(
                         $"Central diagnostic did not arrive within {timeoutMs} ms; " +
@@ -508,7 +515,7 @@ public class BankerLoader
 
                     try
                     {
-                        ClientDomainLifetime.Unload(runtime.Domain);
+                        runtime.Domain.Unload();
                         Console.WriteLine($"{runtime.Character} unloaded.");
                     }
                     catch (Exception ex)
@@ -859,7 +866,7 @@ public class BankerLoader
     {
         public string Role;
         public string Character;
-        public ClientDomain Domain;
+        public SupervisedClient Domain;
         public string ResultPath;
         public string TempPath;
         public bool Started;

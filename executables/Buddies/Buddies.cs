@@ -521,7 +521,7 @@ public class BuddiesHost
                 .MinimumLevel.Debug()
                 .CreateLogger();
 
-        ClientDomain domain = null;
+        SupervisedClient domain = null;
         bool loginGateEntered = false;
 
         try
@@ -532,15 +532,10 @@ public class BuddiesHost
             Console.WriteLine(
                 $"Starting game-only buddy {character} on {username} (chat disabled)...");
 
-            domain = CreateGameOnlyBuddyDomain(
-                username,
-                _config.Password,
-                character,
-                Dimension.RubiKa,
-                logger);
-
-            ClientDomainLifetime.Track(domain, character);
-            domain.LoadPlugin(_pluginPath);
+            domain = new SupervisedClient("Buddies", character, _pluginPath,
+                () => CreateGameOnlyBuddyDomain(username, _config.Password, character,
+                    Dimension.RubiKa, logger), () => BuddyStopping(activeBuddy));
+            domain.Prepare();
 
             AoLoginAdmission admission =
                 ManagerMemory.Current.WaitForAoLoginAdmission(
@@ -657,6 +652,18 @@ public class BuddiesHost
         }
     }
 
+    private static bool BuddyStopping(ActiveBuddy buddy)
+    {
+        lock (ActiveLock)
+        {
+            ActiveBuddy current;
+            return _stopping || buddy.IsStopping ||
+                !ActiveBuddies.TryGetValue(buddy.Index, out current) || !ReferenceEquals(current, buddy) ||
+                (!buddy.NavigationHold && buddy.LeaseExpiresUtc.HasValue &&
+                    Stopwatch.GetTimestamp() >= buddy.LeaseExpiresTimestamp);
+        }
+    }
+
     private static void RemoveStartupReservation(int index, ActiveBuddy buddy)
     {
         lock (ActiveLock)
@@ -672,7 +679,7 @@ public class BuddiesHost
 
     private static void RetainFailedStartup(
         ActiveBuddy buddy,
-        ClientDomain domain)
+        SupervisedClient domain)
     {
         lock (ActiveLock)
         {
@@ -2037,11 +2044,12 @@ public class BuddiesHost
     }
 
     private static bool TryUnloadClientDomain(
-        ClientDomain domain,
+        SupervisedClient domain,
         string character,
         out string error)
     {
-        return ClientDomainLifetime.TryUnload(domain, out error);
+        error = null;
+        return domain == null || domain.TryUnload(out error);
     }
 
     private static void ShutdownAll()
@@ -2111,7 +2119,7 @@ public class BuddiesHost
         public int Index;
         public int Level;
         public string Character;
-        public ClientDomain Domain;
+        public SupervisedClient Domain;
         public long StartedSequence;
         public string Purpose;
         public DateTime? LeaseExpiresUtc;
