@@ -13,6 +13,9 @@ namespace CityManager
     public partial class CityManager
     {
         private const string NotifyBotName = "Bobsan";
+        private const string NotifyAdminName = "Apcmanager";
+        private static bool IsNotifyAdmin =>
+            string.Equals(Client.CharacterName, NotifyAdminName, StringComparison.OrdinalIgnoreCase);
         private const long NotifySpacingMs = 10000;
         private const long NotifyCharacterCooldownMs = 3600000;
         private static readonly Regex NotifyPresenceRegex = new Regex(
@@ -44,6 +47,13 @@ namespace CityManager
             var enabled = manager?.GetValue("BobsanNotifyOffEnabled", StringComparison.OrdinalIgnoreCase);
             _notifyOptOutEnabled = enabled != null && enabled.Type == JTokenType.Boolean &&
                 enabled.Value<bool>();
+            if (_notifyOptOutEnabled && !IsNotifyAdmin)
+            {
+                _notifyOptOutEnabled = false;
+                Logger.Warning("Bobsan notification opt-out disabled for " + Client.CharacterName +
+                    ": only " + NotifyAdminName + " can send notify off.");
+                return;
+            }
             Logger.Information("Bobsan notification opt-out: " +
                 (_notifyOptOutEnabled ? "enabled" : "disabled") +
                 ". Setting: Manager.BobsanNotifyOffEnabled.");
@@ -90,8 +100,8 @@ namespace CityManager
         {
             if (!_notifyOptOutEnabled || _publicWorkStopped || !Client.InPlay || Client.Chat == null)
                 return;
-            // Share Manager's ordinary tell pacing without placing many opt-outs
-            // in the general queue, where a backlog could later burst.
+            // Share only the pacing clock. Bobsan grants admin to Apcmanager
+            // alone; never delegate a command to the general sender pool.
             DateTime now = DateTime.UtcNow;
             if (_tellQueueLastSentUtc.HasValue &&
                 now - _tellQueueLastSentUtc.Value <
@@ -102,7 +112,7 @@ namespace CityManager
             {
                 long elapsed = _notifyClock.ElapsedMilliseconds;
                 if (!_notifyOptOutEnabled || _publicWorkStopped ||
-                    _notifyQueue.Count == 0 || elapsed < _notifyNextAttemptMs)
+                    _notifyQueue.Count == 0 || elapsed < _notifyNextAttemptMs || !IsNotifyAdmin)
                     return;
                 NotifyOptOut next = _notifyQueue.Dequeue();
                 _notifyPending.Remove(next.Character);
@@ -115,7 +125,7 @@ namespace CityManager
                 try
                 {
                     Client.SendPrivateMessage(next.Recipient, "notify off " + next.Character);
-                    Logger.Information("Bobsan notification opt-out sent for " + next.Character + ".");
+                    Logger.Information(NotifyAdminName + " sent Bobsan notify off " + next.Character + ".");
                 }
                 catch (Exception ex)
                 {
