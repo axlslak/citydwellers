@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Keep the production Clientless package, shared sources and release targets out. -->
+  <PropertyGroup>
+    <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Platform Condition="'$(Platform)' == ''">x86</Platform>
+  </PropertyGroup>
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" />
+  <PropertyGroup>
+    <ProjectGuid>{8C19FDF3-B428-47AA-B482-F78624F25783}</ProjectGuid>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>AOLiteProbe</AssemblyName>
+    <RootNamespace>AOLiteProbe</RootNamespace>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <PlatformTarget>x86</PlatformTarget>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <AOLiteDir Condition="'$(AOLiteDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\kaosharp\AOLite\bin\$(Configuration)</AOLiteDir>
+    <AppConfig Condition="Exists('$(AOLiteDir)\AOLite.exe.config')">$(AOLiteDir)\AOLite.exe.config</AppConfig>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="AOLite"><HintPath>$(AOLiteDir)\AOLite.exe</HintPath><Private>false</Private></Reference>
+    <Reference Include="AOSharp.Common"><HintPath>$(AOLiteDir)\AOSharp.Common.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="AOSharp.Core"><HintPath>$(AOLiteDir)\AOSharp.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Serilog"><HintPath>$(AOLiteDir)\Serilog.dll</HintPath><Private>false</Private></Reference>
+    <RuntimeFiles Include="$(AOLiteDir)\AOLite.exe;$(AOLiteDir)\*.dll" />
+  </ItemGroup>
+  <Target Name="CheckAOLite" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(AOLiteDir)\AOLite.exe') Or !Exists('$(AOLiteDir)\AOSharp.Core.dll')"
+           Text="Build the AOLite project in AOSharp.sln first, or set AOLiteDir to its output folder. Expected: $(AOLiteDir)" />
+  </Target>
+  <Target Name="StageAOLite" AfterTargets="Build">
+    <Copy SourceFiles="@(RuntimeFiles)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
