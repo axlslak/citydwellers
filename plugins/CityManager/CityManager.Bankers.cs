@@ -883,40 +883,50 @@ namespace CityManager
             var censusing = WithdrawalStore.GetCensusCharacters(_settingsDir);
             var readyCharacters = WithdrawalStore.GetReadyCharacters(_settingsDir);
 
-            JObject ledger = CityDwellers.Shared.BankerState.ReadLedger<JObject>();
-            JObject selected = (ledger?["Items"] as JArray ?? new JArray())
-                .OfType<JObject>()
-                .Where(item => ParseDonationInt(item["AoId"]) == aoId &&
-                    (!quality.HasValue || ParseDonationInt(item["Ql"]) == quality.Value) &&
-                    !reservedIds.Contains(item["Id"]?.ToString()) && !censusing.Contains(item["Character"]?.ToString()) &&
-                    readyCharacters.Contains(item["Character"]?.ToString()))
-                .OrderBy(item => ParseDonationUtc(item["ReceivedUtc"]))
-                .ThenBy(item => item["Id"]?.ToString(), StringComparer.Ordinal)
-                .FirstOrDefault();
-            if (selected == null)
+            var ledger = BankerState.ReadLedger<ActiveLedgerState>();
+            var candidates = (ledger?.Items ?? new List<ActiveLedgerItem>())
+                .Where(item => item != null && item.AoId == aoId &&
+                    (!quality.HasValue || item.Ql == quality.Value) &&
+                    !string.IsNullOrWhiteSpace(item.Id) && !reservedIds.Contains(item.Id) &&
+                    !string.IsNullOrWhiteSpace(item.Character) && !censusing.Contains(item.Character) &&
+                    readyCharacters.Contains(item.Character))
+                .OrderBy(item => item.ReceivedUtc)
+                .ThenBy(item => item.Id, StringComparer.Ordinal)
+                .ToList();
+            if (candidates.Count == 0)
             {
                 Reply(target, "That item is not currently available in CityBankers stock.");
                 return;
             }
 
-            CurrentStockState stock = RuntimeStateStore.LoadCurrentStock(_settingsDir);
-            string transactionId = selected["TransactionId"]?.ToString();
-            string character = selected["Character"]?.ToString();
-            string location = selected["Location"]?.ToString();
-            int bag = ParseDonationInt(selected["Bag"]);
-            int slot = ParseDonationInt(selected["Slot"]);
-            StockItemState physical = (stock.Items ?? new List<StockItemState>())
-                .FirstOrDefault(item => item != null &&
-                    item.AoId == aoId &&
-                    (!quality.HasValue || item.Ql == quality.Value) &&
-                    string.Equals(item.TransactionId, transactionId, StringComparison.Ordinal) &&
-                    string.Equals(item.Character, character, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(item.BagSource, location, StringComparison.OrdinalIgnoreCase) &&
-                    item.BagOuterSlot == bag && item.InnerSlot == slot);
-            if (physical == null || string.IsNullOrWhiteSpace(physical.Character))
+            // FIFO applies to stored copies. A stale claim must neither block a later
+            // copy nor inherit its slot. TryAdd rechecks the chosen pair under lock.
+            var stock = RuntimeStateStore.LoadCurrentStock(_settingsDir);
+            var copies = (stock.Items ?? new List<StockItemState>())
+                .Where(item => item != null && item.AoId == aoId &&
+                    (!quality.HasValue || item.Ql == quality.Value))
+                .ToList();
+            ActiveLedgerItem selected = null;
+            StockItemState physical = null;
+            foreach (var candidate in candidates)
             {
-                Reply(target,
-                    "That ledger entry has no exact live storage location. Run reconciliation before withdrawing it.");
+                if (!candidate.Bag.HasValue || !candidate.Slot.HasValue ||
+                    string.IsNullOrWhiteSpace(candidate.Location)) continue;
+                physical = copies.FirstOrDefault(item =>
+                    string.Equals(item.TransactionId, candidate.TransactionId, StringComparison.Ordinal) &&
+                    string.Equals(item.Character, candidate.Character, StringComparison.OrdinalIgnoreCase) &&
+                    item.BagSource == candidate.Location &&
+                    item.BagOuterSlot == candidate.Bag.Value && item.InnerSlot == candidate.Slot.Value);
+                if (physical == null) continue;
+                selected = candidate;
+                break;
+            }
+            if (selected == null)
+            {
+                Logger.Warning("WITHDRAW no matching storage location: AOID=" + aoId +
+                    "; QL=" + (quality?.ToString() ?? "any") + "; eligible ledger entries=" +
+                    candidates.Count + "; stock copies=" + copies.Count + ".");
+                Reply(target, "The bank could not verify a storage location for any available copy. No item was reserved.");
                 return;
             }
 
@@ -935,8 +945,8 @@ namespace CityManager
                 RequestedBy = senderName,
                 RecipientMain = canonical,
                 AllowedCharacters = allowed.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                ActiveLedgerId = selected["Id"]?.ToString(),
-                DonationTransactionId = transactionId,
+                ActiveLedgerId = selected.Id,
+                DonationTransactionId = selected.TransactionId,
                 SourceRole = physical.PhysicalRole ?? physical.Role,
                 SourceCharacter = physical.Character,
                 SourceBag = physical.BagSource,
