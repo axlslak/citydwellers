@@ -340,15 +340,19 @@ namespace CityManager
                     "<"
                 };
 
-                if (stringIgnores.Any(i => msg.Message.Contains(i)))
-                    return;
-
+                bool ignored = stringIgnores.Any(i => msg.Message.Contains(i));
                 string commandText;
                 if (!TryExtractTellCommand(msg.Message, out commandText))
                 {
-                    Logger.Information($"TELL CHAT {msg.SenderName}: {msg.Message}");
+                    if (!ignored)
+                        Logger.Information($"TELL CHAT {msg.SenderName}: {msg.Message}");
                     return;
                 }
+
+                // AO item links contain '<'. Admit only the existing linked Phatz add
+                // syntax through the tell filter; normal authorization still applies.
+                if (ignored && (commandText.Length > 2048 || !PhatzAddPattern.IsMatch(commandText)))
+                    return;
 
                 Logger.Information($"TELL COMMAND {msg.SenderName}: {msg.Message}");
 
