@@ -197,12 +197,17 @@ namespace MalisBuffBots
         public static void SendPrivateMessage(int recipient, string message, bool logMessage = true)
             => SendPrivateMessage((uint)recipient, message, logMessage);
 
-        internal static void Diagnostic(int recipient, string message)
+        internal static void Diagnostic(int recipient, string message, bool routine = false)
         {
             string text = "BUFFER " + Client.CharacterName + " requester=" + recipient + ": " + message;
             Logger.Information(text);
             string name = null;
-            try { name = DynelManager.Players.FirstOrDefault(p => p.Identity.Instance == recipient)?.Name; }
+            try
+            {
+                name = DynelManager.LocalPlayer?.Identity.Instance == recipient
+                    ? Client.CharacterName
+                    : DynelManager.Players.FirstOrDefault(p => p.Identity.Instance == recipient)?.Name;
+            }
             catch { /* A reporting lookup must not change a cast or retry. */ }
             if (string.IsNullOrWhiteSpace(name))
                 name = ManagerMemory.Current.ReadNearbyPlayers()
@@ -216,7 +221,8 @@ namespace MalisBuffBots
             }
             catch { /* A changing chat-name cache must not affect buff work. */ }
             ManagerMemory.Current.ReportBufferDiagnostic("BUFFER " + Client.CharacterName +
-                " for " + (string.IsNullOrWhiteSpace(name) ? "an unresolved player" : name) + ": " + message);
+                " for " + (string.IsNullOrWhiteSpace(name) ? "an unresolved player" : name) + ": " + message,
+                routine ? name : null);
         }
 
         internal static void PaidResult(int recipient, string message)

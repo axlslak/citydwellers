@@ -622,8 +622,7 @@ namespace MalisBuffBots
         private void ReportCurrentDiagnostic(string outcome, string reason)
         {
             var entry = Queue.Current;
-            if (entry == null || entry.Requester == Identity.None ||
-                entry.Requester == DynelManager.LocalPlayer.Identity) return;
+            if (entry == null || entry.Requester == Identity.None) return;
             try
             {
                 CityBufferBridge.Diagnostic(entry.Requester.Instance,
@@ -765,7 +764,8 @@ namespace MalisBuffBots
             if (completed || superseded) ManagerMemory.Current.ReportBufferCastFinished(unchecked((uint)entry.Requester.Instance),
                 entry.NanoEntry.Tags.ToArray());
             if (feedback != null)
-                CityBufferBridge.Diagnostic(entry.Requester.Instance, entry.NanoEntry.Name + ": " + FeedbackReason(feedback.Value));
+                CityBufferBridge.Diagnostic(entry.Requester.Instance,
+                    entry.NanoEntry.Name + ": " + FeedbackReason(feedback.Value), routine: superseded);
             if (feedback != null)
                 Logger.Warning("Buff feedback for requester " + entry.Requester.Instance +
                     ": " + feedback.Value);
@@ -790,7 +790,7 @@ namespace MalisBuffBots
                     foreach (int recipient in Queue.RemoveQueuedTeamBuff(teamNano, Work(entry).TeamMembers))
                     {
                         CityBufferBridge.Diagnostic(recipient,
-                            Client.CharacterName + " cast " + entry.NanoEntry.Name + "; Manager will confirm team delivery.");
+                            Client.CharacterName + " cast " + entry.NanoEntry.Name + "; Manager will confirm team delivery.", routine: true);
                     }
                 }
             }

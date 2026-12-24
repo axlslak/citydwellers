@@ -59,7 +59,13 @@ namespace CityManager
             if (now < _nextNearbyObservation) return;
             _nextNearbyObservation = now + 1000;
             foreach (var diagnostic in ManagerMemory.Current.TakeBufferDiagnostics())
-                DevTrace(diagnostic);
+            {
+                if (!string.IsNullOrWhiteSpace(diagnostic.RoutineRecipient) && !RuntimeDebug.Enabled &&
+                    IsBuffServiceCharacter(diagnostic.RoutineRecipient, _buffServiceCharacters))
+                    RecordDiagnostic(diagnostic.Message);
+                else
+                    DevTrace(diagnostic.Message);
+            }
             try
             {
                 if (!Client.InPlay || DynelManager.LocalPlayer == null)

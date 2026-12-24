@@ -33,6 +33,14 @@ namespace CityManager
         private DateTime _paidTeamBatchSinceUtc;
         private int[] _paidTeamCustomers = new int[0];
         private readonly HashSet<int> _paidTeamSkipped = new HashSet<int>();
+        // Presentation only. Keep the audience through teardown, after requests leave the queue.
+        private bool _paidTeamBotsOnly;
+
+        private void TracePaidTeamProgress(string message)
+        {
+            if (_paidTeamBotsOnly && !RuntimeDebug.Enabled) RecordDiagnostic(message);
+            else DevTrace(message);
+        }
 
         // All AO team operations stay on Manager's update thread. The host only
         // consumes the fresh membership snapshot published from here.
@@ -71,6 +79,8 @@ namespace CityManager
                     _paidTeamCharacter, StringComparison.OrdinalIgnoreCase));
                 var requests = pending.Where(r => string.Equals(r.TargetCharacter,
                     _paidTeamCharacter, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (!_paidTeamBatchReady && !_paidTeamClosing && requests.Length != 0)
+                    _paidTeamBotsOnly = requests.All(r => IsBuffServiceCharacter(r.SenderName, _buffServiceCharacters));
                 bool running = provider != null && provider.Running;
                 if (running && _paidTeamBatchReady) _paidTeamStarted = true;
                 if ((_paidTeamStarted && !running) || provider == null || provider.Blocked ||
@@ -82,7 +92,7 @@ namespace CityManager
                     .Select(m => m.Identity.Instance).ToArray();
                 if (!_paidTeamClosing && PaidTeamDeliveryObserved(provider, members, now))
                 {
-                    DevTrace("PAID TEAM team buff delivery confirmed; closing completed customer batch.");
+                    TracePaidTeamProgress("PAID TEAM team buff delivery confirmed; closing completed customer batch.");
                     _paidTeamClosing = true;
                 }
                 if (_paidTeamStarted && _paidTeamBatchReady && provider != null &&
@@ -110,13 +120,13 @@ namespace CityManager
                             if (remainingMembers.Length != 0)
                             {
                                 foreach (var member in remainingMembers) Team.Kick(member.Identity);
-                                DevTrace("PAID TEAM Manager requested removal of " + remainingMembers.Length +
+                                TracePaidTeamProgress("PAID TEAM Manager requested removal of " + remainingMembers.Length +
                                     " members; waiting for roster confirmation.");
                             }
                             else
                             {
                                 Team.LeaveTeam();
-                                DevTrace("PAID TEAM member removals confirmed; Manager requested leave.");
+                                TracePaidTeamProgress("PAID TEAM member removals confirmed; Manager requested leave.");
                             }
                         }
                         return;
@@ -133,7 +143,8 @@ namespace CityManager
                     _paidTeamSkipped.Clear();
                     _paidTeamCleanupCount = -1;
                     _nextPaidTeamCleanup = DateTime.MinValue;
-                    DevTrace("PAID TEAM Manager is out of the previous team; next batch may gather.");
+                    TracePaidTeamProgress("PAID TEAM Manager is out of the previous team; next batch may gather.");
+                    _paidTeamBotsOnly = false;
                     return;
                 }
 
@@ -148,7 +159,7 @@ namespace CityManager
                 if (_paidTeamInviteId != 0 && members.Contains(_paidTeamInviteId))
                 {
                     RecordDiagnostic("PAID TEAM team membership confirmed: " + _paidTeamInviteId + ".");
-                    DevTrace("PAID TEAM team membership confirmed: " + BuffActivityRecipientName(_paidTeamInviteId) + ".");
+                    TracePaidTeamProgress("PAID TEAM team membership confirmed: " + BuffActivityRecipientName(_paidTeamInviteId) + ".");
                     _paidTeamInviteId = 0;
                     _paidTeamInviteUntil = DateTime.MinValue;
                     _nextPaidTeamInviteAttempt = DateTime.MinValue;
@@ -198,11 +209,14 @@ namespace CityManager
                     }
                     if (members.Length == 0) return;
                     _paidTeamCustomers = members.ToArray();
+                    // A mixed or unidentified team must still be visible.
+                    _paidTeamBotsOnly = _paidTeamBotsOnly && members.All(id =>
+                        requests.Any(r => r.SenderId == unchecked((uint)id)));
                     _paidTeamBatchSinceUtc = now;
                     _paidTeamBatchReady = true;
                     memory.PublishPaidFixerTeam(_paidTeamCharacter,
                         DynelManager.LocalPlayer.Identity.Instance, members, true);
-                    DevTrace("PAID TEAM batch ready: " + _paidTeamCustomers.Length + " customers; buffer admission enabled.");
+                    TracePaidTeamProgress("PAID TEAM batch ready: " + _paidTeamCustomers.Length + " customers; buffer admission enabled.");
                 }
                 if (running)
                 {
@@ -270,7 +284,7 @@ namespace CityManager
             Team.Invite(identity);
             _paidTeamInviteAttempts++;
             _nextPaidTeamInviteAttempt = now.AddSeconds(5);
-            DevTrace("PAID TEAM Manager " + (_paidTeamInviteAttempts == 1 ? "invited " : "reinvited ") +
+            TracePaidTeamProgress("PAID TEAM Manager " + (_paidTeamInviteAttempts == 1 ? "invited " : "reinvited ") +
                 description + " (attempt " + _paidTeamInviteAttempts + "/" + PaidTeamInviteMaximumAttempts + ").");
         }
 

@@ -7,6 +7,14 @@ using System.Threading;
 namespace CityDwellers.Shared
 {
     [Serializable]
+    public sealed class BufferDiagnostic
+    {
+        public string Message;
+        // Set only for routine activity. Failures always reach live diagnostics.
+        public string RoutineRecipient;
+    }
+
+    [Serializable]
     public sealed class BufferMemorySignal
     {
         public string Id;
@@ -202,19 +210,19 @@ namespace CityDwellers.Shared
         }
         private readonly Dictionary<string, ObservedBuffAssignment> _observedBuffAssignments =
             new Dictionary<string, ObservedBuffAssignment>();
-        private readonly Queue<string> _bufferDiagnostics = new Queue<string>();
+        private readonly Queue<BufferDiagnostic> _bufferDiagnostics = new Queue<BufferDiagnostic>();
 
-        public void ReportBufferDiagnostic(string message)
+        public void ReportBufferDiagnostic(string message, string routineRecipient = null)
         {
             lock (_bufferBotSync)
             {
                 // Console already has the complete record; bound pending dev output.
                 if (_bufferDiagnostics.Count >= 256) _bufferDiagnostics.Dequeue();
-                _bufferDiagnostics.Enqueue(message);
+                _bufferDiagnostics.Enqueue(new BufferDiagnostic { Message = message, RoutineRecipient = routineRecipient });
             }
         }
 
-        public string[] TakeBufferDiagnostics()
+        public BufferDiagnostic[] TakeBufferDiagnostics()
         {
             lock (_bufferBotSync)
             {

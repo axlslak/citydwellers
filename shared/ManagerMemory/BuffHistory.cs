@@ -94,7 +94,7 @@ namespace CityDwellers.Shared
             // Named public activity follows the saved positive completion, once.
             // Startup replay uses RememberBuffHistory directly and stays quiet.
             ReportBufferDiagnostic(completed.Caster + " buffed " + completed.Recipient +
-                " with " + completed.NanoName + ".");
+                " with " + completed.NanoName + ".", completed.Recipient);
         }
 
         // Reporting resolves current main/alt relationships in Manager. Return a
