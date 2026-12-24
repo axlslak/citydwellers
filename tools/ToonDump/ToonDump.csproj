@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Standalone: no host targets, shared runtime output or plugins. -->
+  <PropertyGroup>
+    <ImportDirectoryBuildProps>false</ImportDirectoryBuildProps>
+    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Platform Condition="'$(Platform)' == ''">AnyCPU</Platform>
+  </PropertyGroup>
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" />
+  <PropertyGroup>
+    <ProjectGuid>{5A908780-9EE8-4D9C-93FE-4633AD828D68}</ProjectGuid>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SnapshotWorker</AssemblyName>
+    <RootNamespace>ToonDump</RootNamespace>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <LangVersion>7.3</LangVersion>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <OutputPath>obj\worker\$(Configuration)\</OutputPath>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <BundleDir>$(MSBuildProjectDirectory)\bin\$(Configuration)</BundleDir>
+    <RepoRoot>$(MSBuildProjectDirectory)\..\..</RepoRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="Snapshot.cs" />
+    <Compile Include="$(RepoRoot)\executables\Flipper\ClientlessGameDataBootstrap.cs">
+      <Link>ClientlessGameDataBootstrap.cs</Link>
+    </Compile>
+    <None Include="Launcher.cs" />
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <PackageReference Include="AOSharp.Clientless" Version="[1.0.16]" />
+    <PackageReference Include="AOSharpSDK" Version="[1.0.91]" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.11.45" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Serilog" Version="3.1.1" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="5.0.1" />
+    <PackageReference Include="Stateless" Version="5.11.0" />
+    <PackageReference Include="Mono.Cecil" Version="[0.11.6]" PrivateAssets="all" ExcludeAssets="all" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Target Name="BundleToonDump" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(RepoRoot)\build\Prepare-PortableClientless.ps1&quot; -RuntimeDirectory &quot;$(TargetDir).&quot; -AssetsFile &quot;$(ProjectAssetsFile)&quot;" />
+    <Exec Command="&quot;$(TargetPath)&quot; restore-gamedata &quot;$(RepoRoot)\.dependencies\AOSharp.Clientless\1.0.16\GameData&quot; &quot;$(TargetDir)GameData&quot;" />
+    <!-- Only the worker and its runtime files go in the public executable. -->
+    <PropertyGroup>
+      <Stage>$(IntermediateOutputPath)bundle</Stage>
+    </PropertyGroup>
+    <RemoveDir Directories="$(Stage)" />
+    <ItemGroup>
+      <RuntimeFiles Include="$(TargetPath);$(TargetDir)*.dll" />
+      <RuntimeFiles Include="$(TargetPath).config" Condition="Exists('$(TargetPath).config')" />
+      <GameFiles Include="$(TargetDir)GameData\ItemData.bin;$(TargetDir)GameData\ItemData.idx;$(TargetDir)GameData\PlayfieldNames.json;$(TargetDir)GameData\SkillTrickle.json;$(TargetDir)GameData\StaticDynelData.bin" />
+    </ItemGroup>
+    <Copy SourceFiles="@(RuntimeFiles)" DestinationFolder="$(Stage)" />
+    <Copy SourceFiles="@(GameFiles)" DestinationFolder="$(Stage)\GameData" />
+    <ZipDirectory SourceDirectory="$(Stage)" DestinationFile="$(IntermediateOutputPath)payload.zip" Overwrite="true" />
+    <ItemGroup>
+      <Payload Include="$(IntermediateOutputPath)payload.zip" />
+    </ItemGroup>
+    <MakeDir Directories="$(BundleDir)" />
+    <!-- The launcher uses only framework classes. The worker keeps its own binding redirects. -->
+    <Csc Sources="Launcher.cs" NoConfig="true" References="@(ReferencePath)" Resources="@(Payload)"
+         TargetType="exe" Optimize="true" OutputAssembly="$(BundleDir)\ToonDump.exe" />
+    <Message Text="Single file: $(BundleDir)\ToonDump.exe" Importance="high" />
+  </Target>
+</Project>
