@@ -349,9 +349,9 @@ namespace CityManager
                     return;
                 }
 
-                // AO item links contain '<'. Admit only the existing linked Phatz add
+                // AO item links contain '<'. Admit only linked Phatz add/remove
                 // syntax through the tell filter; normal authorization still applies.
-                if (ignored && (commandText.Length > 2048 || !PhatzAddPattern.IsMatch(commandText)))
+                if (ignored && (commandText.Length > 2048 || !MatchPhatzLink(commandText).Success))
                     return;
 
                 Logger.Information($"TELL COMMAND {msg.SenderName}: {msg.Message}");

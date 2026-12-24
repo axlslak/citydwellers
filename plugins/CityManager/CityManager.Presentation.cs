@@ -375,7 +375,7 @@ namespace CityManager
                         "Search with symb [family [slot [QL]]], spirit [slot [QL]], dyna [profession|name|QL], phatz [name|QL], or type [number]. Bare phatz lists every stocked type with copy counts, item icons and GET links. Long windows arrive as separate numbered messages.",
                         "Athen Paladins member",
                         isAdmin
-                            ? "Administrators: phatz add [linked AO item] [-1|positive max], phatz remove [AOID], and phatz list manage accepted Phatz items."
+                            ? "Administrators: phatz add [linked AO item] [-1|positive max], phatz remove [linked AO item or AOID], and phatz list manage accepted Phatz items."
                             : "Aliases: symbs; spirits; nano/nanos; phat.");
                     return true;
 
@@ -653,7 +653,7 @@ namespace CityManager
                 body.Append(HelpSyntaxLine(target,
                     "phatz add [linked item] [-1|positive max]", "Accept the linked item family on Kbphatz; -1 keeps all. A finite limit counts known QL variants together. Excess incoming copies are deleted after receipt; existing stock is not trimmed."));
                 body.Append(HelpSyntaxLine(target,
-                    "phatz remove [AOID]", "Stop accepting that known Phatz family; this command does not delete stored items."));
+                    "phatz remove [linked AO item or AOID]", "Stop accepting that known Phatz family; this command does not delete stored items."));
                 body.Append(HelpSyntaxLine(target,
                     "phatz list", "Open the accepted Phatz list with remove buttons."));
             }

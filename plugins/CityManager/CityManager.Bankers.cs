@@ -384,9 +384,18 @@ namespace CityManager
             public string DiagnosticText;
         }
 
-        private static readonly Regex PhatzAddPattern = new Regex(
-            "^\\s*phatz?\\s+add\\s+(?<link><a\\s+href\\s*=\\s*['\"]itemref://(?<aoid>\\d+)/(?<highid>\\d+)/(?<ql>\\d+)['\"][^>]*>.*?</a>)\\s*(?<max>-?\\d+)?\\s*$",
+        private static readonly Regex PhatzItemPattern = new Regex(
+            "^\\s*phatz?\\s+(?<verb>\\S+)\\s+(?<link><a\\s+href\\s*=\\s*['\"]itemref://(?<aoid>\\d+)/(?<highid>\\d+)/(?<ql>\\d+)['\"][^>]*>(?:(?!</?a(?:\\s|>)).)*</a>)\\s*(?<max>-?\\d+)?\\s*$",
             RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+
+        private static Match MatchPhatzLink(string command)
+        {
+            Match match = PhatzItemPattern.Match(command ?? string.Empty);
+            if (!match.Success) return Match.Empty;
+            string verb = match.Groups["verb"].Value;
+            return string.Equals(verb, "add", StringComparison.OrdinalIgnoreCase) || IsRemoveVerb(verb)
+                ? match : Match.Empty;
+        }
 
         private void ProcessBankerStockCommand(
             string senderName,
@@ -519,7 +528,7 @@ namespace CityManager
 
             if (string.Equals(action, "add", StringComparison.OrdinalIgnoreCase))
             {
-                Match match = PhatzAddPattern.Match(rawCommand ?? string.Empty);
+                Match match = MatchPhatzLink(rawCommand);
                 int aoid;
                 int highid;
                 int ql;
@@ -562,11 +571,21 @@ namespace CityManager
 
             if (IsRemoveVerb(action))
             {
+                // Use the same low AOID as add. The catalog resolves the known
+                // family, exactly as it does for numeric IDs and REMOVE buttons.
                 int aoid;
                 if (parts.Length != 3 || !int.TryParse(parts[2], out aoid) || aoid <= 0)
                 {
-                    Reply(target, Usage(target, "phatz remove [AOID]"));
-                    return;
+                    Match match = MatchPhatzLink(rawCommand);
+                    int highid, ql;
+                    if (!match.Success || match.Groups["max"].Success ||
+                        !int.TryParse(match.Groups["aoid"].Value, out aoid) || aoid <= 0 ||
+                        !int.TryParse(match.Groups["highid"].Value, out highid) || highid <= 0 ||
+                        !int.TryParse(match.Groups["ql"].Value, out ql) || ql <= 0)
+                    {
+                        Reply(target, Usage(target, "phatz remove [linked AO item or AOID]"));
+                        return;
+                    }
                 }
                 Reply(target, SymbiantCatalog.RemovePhatzItem(_settingsDir, aoid)
                     ? "Phatz no longer accepts the known item family containing AOID " + aoid + "."
