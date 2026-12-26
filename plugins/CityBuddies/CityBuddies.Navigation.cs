@@ -37,6 +37,7 @@ namespace CityBuddies
         private const int MaximumIccUseAttempts = 3;
         private const float IccUseDistance = 12.0f;
         private const float ContinuousWaypointRadius = 0.60f;
+        private const float ContinuousHomeStopDistance = 2.0f;
         private const float ContinuousProgressDistance = 0.15f;
         private const float ContinuousMaximumCrossTrack = 4.0f;
         private const float ContinuousMaximumCommandLead = 2.50f;
@@ -203,7 +204,12 @@ namespace CityBuddies
             Vector3 home = new Vector3(HomeX, HomeY, HomeZ);
             _homeDistance = position.Distance2DFrom(home);
 
-            if (_homeDistance.Value <= HomeReachedDistance)
+            // Keep aiming at the CT itself; only the observed position can finish
+            // this leg. Do not widen waypoint, Grid staging or pulse tolerances.
+            float stopDistance = UseBoundedPulseMovement()
+                ? HomeReachedDistance
+                : ContinuousHomeStopDistance;
+            if (_homeDistance.Value <= stopDistance)
             {
                 FaceHome(localPlayer);
                 SetHomeState(
@@ -376,10 +382,20 @@ namespace CityBuddies
             if (_continuousForwardActive &&
                 commandLead > ContinuousMaximumCommandLead)
             {
+                // An older echo can still be in the transform while several
+                // Updates are in flight. Keep forward held at the lead limit:
+                // don't send a stop or rewind to that old position. The usual
+                // progress timeout still bounds the wait for fresh movement.
+                if (playfieldId == SerenityIslandsPlayfieldId &&
+                    position.Distance2DFrom(target) > navigationPosition.Distance2DFrom(target) &&
+                    DistanceFromContinuousSegment(position, target) <= ContinuousMaximumCrossTrack &&
+                    now - _continuousProgressUtc < ContinuousStuckTimeout)
+                    return;
+
                 RecoverContinuousMovement(
                     localPlayer,
                     now,
-                    $"outbound position led the server by {commandLead:F2}m");
+                    $"movement position discrepancy={commandLead:F2}m");
                 return;
             }
 
@@ -530,10 +546,15 @@ namespace CityBuddies
                 _continuousCommandPosition = position;
                 _continuousCommandPositionAvailable = true;
                 _continuousProgressUtc = now;
-                _continuousHeadingAvailable = false;
-                _continuousLastSteerUtc = now;
-                _continuousNextUpdateUtc = DateTime.MinValue;
-                _continuousLastCommandUtc = DateTime.MinValue;
+                // A moving replan replaces the path, not the held forward input.
+                // Keep steering from our current heading on the same update clock.
+                if (!_continuousForwardActive)
+                {
+                    _continuousHeadingAvailable = false;
+                    _continuousLastSteerUtc = now;
+                    _continuousNextUpdateUtc = DateTime.MinValue;
+                    _continuousLastCommandUtc = DateTime.MinValue;
+                }
                 TraceNavigation(
                     "route-built",
                     $"Playfield {playfieldId} path from " +
@@ -642,6 +663,21 @@ namespace CityBuddies
             DateTime now,
             string reason)
         {
+            if (_continuousPlayfieldId == SerenityIslandsPlayfieldId &&
+                _continuousRecoveries < MaximumStuckRecoveries)
+            {
+                // Invalidate only the path. On the next tick, rebuild from the
+                // latest position and send Update, without a stop/start pair.
+                _continuousRecoveries++;
+                _continuousDestinationAvailable = false;
+                SetHomeState(
+                    "recovering",
+                    $"Steering toward the CT while moving, correction " +
+                    $"{_continuousRecoveries}/{MaximumStuckRecoveries}; {reason}.");
+                return;
+            }
+
+            // Preserve precise Grid recovery and the terminal stop on give-up.
             SendMovementCommand(
                 localPlayer,
                 localPlayer.Transform.Position,
