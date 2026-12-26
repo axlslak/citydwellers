@@ -924,9 +924,14 @@ namespace CityBuddies
             }
         }
 
+        // Debug keeps only troubled runs. NavigationTrace keeps every run,
+        // including successes, without enabling diagnostics for other services.
+        private static bool NavigationTraceEnabled =>
+            RuntimeDebug.NavigationTrace || RuntimeDebug.Enabled;
+
         private void BeginNavigationTrace(BuddyHomeDirective directive)
         {
-            if (!RuntimeDebug.Enabled) return;
+            if (!NavigationTraceEnabled) return;
             FlushNavigationTrace(true);
 
             lock (_navigationTraceSync)
@@ -953,13 +958,13 @@ namespace CityBuddies
                 lock (_navigationTraceSync)
                 {
                     _navigationTracePath = path;
+                    _retainNavigationTrace = RuntimeDebug.NavigationTrace;
                 }
 
                 TraceNavigation(
                     "trace-start",
                     $"Home navigation trace started; requested={directive.RequestedUtc:O}; " +
                     $"mode={GetMovementModeName()}.");
-                // Keep prehistory in RAM. A routine successful run never touches disk.
             }
             catch (Exception ex)
             {
@@ -1031,7 +1036,7 @@ namespace CityBuddies
             Quaternion? assertedHeading = null,
             int? packetDeltaTime = null)
         {
-            if (!RuntimeDebug.Enabled) return;
+            if (!NavigationTraceEnabled) return;
             string tracePath;
             lock (_navigationTraceSync)
                 tracePath = _navigationTracePath;
@@ -1244,7 +1249,7 @@ namespace CityBuddies
 
         private void FlushNavigationTrace(bool force)
         {
-            if (!RuntimeDebug.Enabled) return;
+            if (!NavigationTraceEnabled) return;
             lock (_navigationTraceSync)
             {
                 if (!_retainNavigationTrace ||
@@ -1294,7 +1299,7 @@ namespace CityBuddies
 
         private void RetainNavigationTrace()
         {
-            if (!RuntimeDebug.Enabled) return;
+            if (!NavigationTraceEnabled) return;
             string path;
             lock (_navigationTraceSync)
             {

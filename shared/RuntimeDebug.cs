@@ -6,32 +6,48 @@ namespace CityDwellers.Shared
 {
     // Administrator-controlled tracing, independent of Debug/Release builds and
     // chat verbosity. Read once per client AppDomain; restart after changing it.
-    // Preserve instrumentation behind this switch rather than removing it.
+    // Preserve instrumentation behind these switches rather than removing it.
     public static class RuntimeDebug
     {
-        private static readonly Lazy<bool> Configured = new Lazy<bool>(ReadEnabled);
+        private sealed class TraceSettings
+        {
+            public bool Debug;
+            public bool NavigationTrace;
+        }
 
-        public static bool Enabled => Configured.Value;
+        private static readonly Lazy<TraceSettings> Configured =
+            new Lazy<TraceSettings>(ReadSettings);
 
-        private static bool ReadEnabled()
+        public static bool Enabled => Configured.Value.Debug;
+        public static bool NavigationTrace => Configured.Value.NavigationTrace;
+
+        private static bool ReadFlag(JObject root, string name)
+        {
+            var value = root.GetValue(name, StringComparison.OrdinalIgnoreCase);
+            return value != null && value.Type == JTokenType.Boolean && value.Value<bool>();
+        }
+
+        private static TraceSettings ReadSettings()
         {
             try
             {
                 string directory, error;
                 if (!SettingsPaths.TryEnsureDirectory(out directory, out error))
-                    return false;
+                    return new TraceSettings();
 
                 var root = JObject.Parse(File.ReadAllText(
                     Path.Combine(directory, "citydwellers.json")));
-                var value = root.GetValue("Debug", StringComparison.OrdinalIgnoreCase);
-                return value != null && value.Type == JTokenType.Boolean &&
-                    value.Value<bool>();
+                return new TraceSettings
+                {
+                    Debug = ReadFlag(root, "Debug"),
+                    NavigationTrace = ReadFlag(root, "NavigationTrace")
+                };
             }
             catch
             {
                 // Unavailable/invalid debug settings must not enable diagnostics
                 // or alter a native game operation. Host validates its own config.
-                return false;
+                return new TraceSettings();
             }
         }
     }
