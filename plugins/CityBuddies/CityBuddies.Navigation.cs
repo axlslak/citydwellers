@@ -41,9 +41,7 @@ namespace CityBuddies
         private const float ContinuousProgressDistance = 0.15f;
         private const float ContinuousMaximumCrossTrack = 4.0f;
         private const float ContinuousMaximumCommandLead = 2.50f;
-        // Clientless has no local movement engine. Advance the position in
-        // small conservative increments equivalent to the proven 2m/1.2s
-        // pulse, but publish them as one uninterrupted movement stream.
+        // Retain the original conservative pulse-derived pace for Grid staging.
         private const float ContinuousMovementSpeed = 1.6667f;
         private const float ContinuousTurnRate = 5.0f;
         private const float GridExitX = 211.6727f;
@@ -223,6 +221,12 @@ namespace CityBuddies
                 return;
             }
 
+            // The final stop can take longer to echo than the short settling
+            // delay. Don't start another run from a stale pre-stop position.
+            if (!UseBoundedPulseMovement() && _homeState == "confirming-position" &&
+                _homeUpdatedUtc.HasValue && now - _homeUpdatedUtc.Value < ContinuousStuckTimeout)
+                return;
+
             ProcessMappedRoute(
                 localPlayer,
                 SerenityIslandsPlayfieldId,
@@ -378,17 +382,22 @@ namespace CityBuddies
                 ? _continuousPath[_continuousWaypointIndex]
                 : destination;
 
+            bool runningHome = playfieldId == SerenityIslandsPlayfieldId;
+            float speed = runningHome ? SerenityRunSpeed() : ContinuousMovementSpeed;
+            // A single running update can cover more than the old 2.5m limit.
+            // Leave room for one straight leg update and its return trip.
+            float leadLimit = runningHome
+                ? Math.Max(ContinuousMaximumCommandLead, speed * 1.5f)
+                : ContinuousMaximumCommandLead;
             float commandLead = position.Distance2DFrom(navigationPosition);
-            if (_continuousForwardActive &&
-                commandLead > ContinuousMaximumCommandLead)
+            if (_continuousForwardActive && commandLead > leadLimit)
             {
                 // An older echo can still be in the transform while several
                 // Updates are in flight. Keep forward held at the lead limit:
                 // don't send a stop or rewind to that old position. The usual
                 // progress timeout still bounds the wait for fresh movement.
-                if (playfieldId == SerenityIslandsPlayfieldId &&
-                    position.Distance2DFrom(target) > navigationPosition.Distance2DFrom(target) &&
-                    DistanceFromContinuousSegment(position, target) <= ContinuousMaximumCrossTrack &&
+                if (runningHome &&
+                    position.Distance2DFrom(destination) > navigationPosition.Distance2DFrom(destination) &&
                     now - _continuousProgressUtc < ContinuousStuckTimeout)
                     return;
 
@@ -408,6 +417,11 @@ namespace CityBuddies
             {
                 _continuousCommandPosition = position;
                 navigationPosition = position;
+                if (runningHome)
+                {
+                    _continuousLastCommandUtc = now;
+                    _continuousNextUpdateUtc = now;
+                }
                 AdvanceContinuousWaypoint(
                     navigationPosition,
                     destination,
@@ -451,6 +465,12 @@ namespace CityBuddies
                     now,
                     $"less than {ContinuousProgressDistance:F2}m progress in " +
                     $"{ContinuousStuckTimeout.TotalSeconds:F1}s");
+                return;
+            }
+
+            if (runningHome)
+            {
+                RunToController(localPlayer, destination, target, speed, state, label, now);
                 return;
             }
 
@@ -514,6 +534,82 @@ namespace CityBuddies
                 $"distance={position.Distance2DFrom(target):F1}m.");
         }
 
+        // Clientless sends the position we supply. Estimate ground running speed
+        // from the buddy's Run Speed (refreshed by the navigation snapshots).
+        // Approximation: https://wiki.aodb.us/wiki/Map_Navigation#Run_Speed
+        private float SerenityRunSpeed()
+        {
+            int skill = _lastRunSpeed ?? 0;
+            return Math.Max(0.0f, 4.82f + 0.003615f * skill);
+        }
+
+        private void RunToController(
+            LocalPlayer localPlayer,
+            Vector3 destination,
+            Vector3 target,
+            float speed,
+            string state,
+            string label,
+            DateTime now)
+        {
+            // lucia. run away with me.
+            // Hold forward. Only a turn, a straight-line refresh or the CT
+            // itself needs a packet; we can check the route every tick.
+            bool starting = !_continuousForwardActive;
+            if (!starting)
+            {
+                double elapsed = (now - _continuousLastCommandUtc).TotalSeconds;
+                float remaining = speed * (float)Math.Max(0, Math.Min(1.25, elapsed));
+                float toTurn = _continuousCommandPosition.Distance2DFrom(target);
+                float toHome = _continuousCommandPosition.Distance2DFrom(destination);
+                if (now < _continuousNextUpdateUtc && remaining < toTurn &&
+                    remaining < toHome - ContinuousHomeStopDistance)
+                    return;
+
+                // Spend the whole tick's distance, including any part after a turn.
+                // AdvanceContinuousWaypoint skips duplicate and nearby points.
+                while (remaining > 0)
+                {
+                    Vector3 from = _continuousCommandPosition;
+                    float distance = from.Distance2DFrom(target);
+                    if (distance <= 0)
+                        break;
+                    float step = Math.Min(remaining, distance);
+                    float fraction = step / distance;
+                    _continuousCommandPosition = new Vector3(
+                        from.X + (target.X - from.X) * fraction,
+                        localPlayer.Transform.Position.Y,
+                        from.Z + (target.Z - from.Z) * fraction);
+                    if (_continuousCommandPosition.Distance2DFrom(destination) <=
+                        ContinuousHomeStopDistance)
+                    {
+                        ConfirmContinuousEndpoint(localPlayer, now, label);
+                        return;
+                    }
+
+                    AdvanceContinuousWaypoint(
+                        _continuousCommandPosition, destination, HomeReachedDistance);
+                    target = _continuousWaypointIndex < _continuousPath.Count
+                        ? _continuousPath[_continuousWaypointIndex]
+                        : destination;
+                    remaining -= step;
+                }
+            }
+
+            _continuousHeading = HeadingTowards(_continuousCommandPosition, target);
+            _continuousHeadingAvailable = true;
+            SendMovementCommand(
+                localPlayer, _continuousCommandPosition, _continuousHeading,
+                starting ? MovementAction.ForwardStart : MovementAction.Update,
+                $"CT run toward waypoint {_continuousWaypointIndex + 1}/{_continuousPath.Count}; " +
+                $"estimated speed={speed:F2}m/s.");
+            _continuousForwardActive = true;
+            _continuousLastCommandUtc = now;
+            _continuousNextUpdateUtc = now.AddSeconds(1);
+            SetHomeState(state, $"Running toward {label}; distance=" +
+                $"{localPlayer.Transform.Position.Distance2DFrom(destination):F1}m.");
+        }
+
         private bool TryBuildContinuousRoute(
             int playfieldId,
             Vector3 position,
@@ -546,14 +642,20 @@ namespace CityBuddies
                 _continuousCommandPosition = position;
                 _continuousCommandPositionAvailable = true;
                 _continuousProgressUtc = now;
-                // A moving replan replaces the path, not the held forward input.
-                // Keep steering from our current heading on the same update clock.
+                // A fresh run needs ForwardStart; a moving replan only needs Update.
                 if (!_continuousForwardActive)
                 {
                     _continuousHeadingAvailable = false;
                     _continuousLastSteerUtc = now;
                     _continuousNextUpdateUtc = DateTime.MinValue;
                     _continuousLastCommandUtc = DateTime.MinValue;
+                }
+                else if (playfieldId == SerenityIslandsPlayfieldId)
+                {
+                    // Steer immediately from the new base without counting
+                    // time already spent on the old segment a second time.
+                    _continuousLastCommandUtc = now;
+                    _continuousNextUpdateUtc = now;
                 }
                 TraceNavigation(
                     "route-built",
